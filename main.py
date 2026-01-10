@@ -1,99 +1,291 @@
 import cv2
-import numpy as np
+import os
 
-# ================= CONFIG =================
-INPUT_VIDEO = "gopro_video.mp4"
-OUT_FRONT = "front.mp4"
-OUT_BACK = "back.mp4"
+# ============================================================
+# Ziel:
+# - Wir haben EIN Video, in dem die GoPro rotiert.
+# - In bestimmten Momenten sieht man einen (fast) komplett schwarzen Marker (Square).
+# - Dieser Marker ist unser "Trennsignal": Während Marker sichtbar ist -> Frames NICHT speichern.
+# - Sobald Marker vorbei ist -> wir wechseln (toggle) zwischen FRONT und BACK Segment.
+# - Ergebnis: Viele Videos:
+#     debug_videos/front_01.mp4, back_01.mp4, front_02.mp4, ...
+# - Zusätzlich: In den gespeicherten Videos zeichnen wir die ROI grün ein + Text (Mode/Ratio),
+#   damit du debuggen kannst, ob die ROI und die Thresholds passen.
+# ============================================================
 
-# Detection is done on a smaller image for stability/speed
-DETECT_SCALE = 0.25  # 25% size
+# ========= PARAMETER (DU PASST DIESE AN) =========
+INPUT_VIDEO = "input.mp4"
 
-# ROI tuned for your screenshot/video: small center vertical strip
-ROI_X1, ROI_X2 = 0.48, 0.52
-ROI_Y1, ROI_Y2 = 0.25, 0.75
+# ROI = Region of Interest (Rechteck), in dem der Marker zu sehen sein soll.
+# Warum ROI?
+# - Wir wollen NICHT das ganze Bild analysieren (zu viele Störungen).
+# - Wir schauen nur in den Bereich, wo der Marker sicher auftaucht -> stabiler & schneller.
+X = 650
+Y = 280
+ROI_W = 630
+ROI_H = 450
 
-# Black detection in HSV (strict)
-LOWER_BLACK = np.array([0, 0, 0])
-UPPER_BLACK = np.array([180, 255, 35])
+# Pixel-Level Black Threshold:
+# Wir konvertieren ROI -> Graustufen.
+# Dann gilt: Pixel < BLACK_THRESH => "schwarz"
+# Warum?
+# - Der Marker ist schwarz. Hintergrund nicht so schwarz.
+# - Damit kann man sehr einfach schwarze Pixel zählen.
+BLACK_THRESH = 90  # 0..255, größer = "mehr Pixel gelten als schwarz"
 
-# Hysteresis thresholds
-ENTER_THRESHOLD = 4200  # square becomes "present"
-EXIT_THRESHOLD = 3000   # square becomes "gone"
+# Frame-Level Marker Threshold:
+# Wir berechnen: ratio = (schwarze Pixel) / (alle Pixel in ROI)
+# Wenn ratio >= MARKER_RATIO -> Marker gilt als "sichtbar"
+# Warum 0.90?
+# - Du sagtest: Marker sehr klar wenn ~90% der ROI schwarz ist.
+# - Das ist robust gegen kleine Reflexionen/Noise.
+MARKER_RATIO = 0.90
 
-# Extra frames to ignore after square disappears (locks the angle)
-COOLDOWN_FRAMES = 8
-# =========================================
+# Ausgabe-Ordner
+OUT_DIR = "debug_videos"
+# ================================================
 
+
+def clamp(v, lo, hi):
+    """
+    clamp() verhindert Abstürze, wenn ROI außerhalb des Bildes wäre.
+    Beispiel:
+    - Wenn du X/Y falsch setzt oder Video andere Auflösung hat,
+      würde slicing frame[y:y+roi_h, x:x+roi_w] sonst out-of-bounds werden.
+    """
+    return max(lo, min(hi, v))
+
+
+def open_writer(path: str, fps: float, frame_w: int, frame_h: int):
+    """
+    Öffnet einen VideoWriter für mp4.
+    Warum mp4v?
+    - Einfach, funktioniert in vielen Umgebungen.
+    - Für Debug-Zwecke völlig ausreichend.
+    """
+    fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+    writer = cv2.VideoWriter(path, fourcc, fps, (frame_w, frame_h))
+    if not writer.isOpened():
+        raise RuntimeError(f"Could not open writer: {path}")
+    return writer
+
+
+def toggle_mode(mode: str) -> str:
+    """
+    Wechselt zwischen front und back.
+    Warum?
+    - Sequenz im Video ist: FRONT -> Marker -> BACK -> Marker -> FRONT -> ...
+    - Immer wenn ein Marker "fertig" ist (Marker endet), wechseln wir die Seite.
+    """
+    return "back" if mode == "front" else "front"
+
+
+# Ordner anlegen, falls nicht vorhanden
+os.makedirs(OUT_DIR, exist_ok=True)
+
+# Video öffnen
 cap = cv2.VideoCapture(INPUT_VIDEO)
 if not cap.isOpened():
-    print("ERROR: Cannot open input video:", INPUT_VIDEO)
-    raise SystemExit(1)
+    raise RuntimeError(f"Could not open video: {INPUT_VIDEO}")
 
+# FPS lesen (für Writer wichtig, sonst wird Video zu schnell/langsam)
 fps = cap.get(cv2.CAP_PROP_FPS)
-W = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-H = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+if fps <= 1e-6:
+    # Manche Videos geben FPS nicht sauber an -> fallback
+    fps = 30.0
 
-fourcc = cv2.VideoWriter_fourcc(*"mp4v")
-out_front = cv2.VideoWriter(OUT_FRONT, fourcc, fps, (W, H))
-out_back = cv2.VideoWriter(OUT_BACK, fourcc, fps, (W, H))
+# Original-Auflösung (wir speichern weiterhin FULL-HD/4K etc.),
+# weil du das Output-Video "same as input" willst.
+FRAME_W = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+FRAME_H = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
 
-if not out_front.isOpened() or not out_back.isOpened():
-    print("ERROR: Cannot create output videos.")
-    raise SystemExit(1)
+# ============================================================
+# STATE MACHINE (Zustandsautomat)
+# ============================================================
+# in_marker:
+#   False = Marker gerade NICHT sichtbar -> wir speichern Frames
+#   True  = Marker sichtbar (ratio >= MARKER_RATIO) -> wir speichern NICHT
+#
+# current_mode:
+#   "front" oder "back", bestimmt wie die Ausgabe-Datei heißen soll.
+#
+# Wichtig:
+# - Wenn Marker startet -> Segment beenden (Writer schließen)
+# - Wenn Marker endet  -> Mode togglen + neues Segment starten
+# ============================================================
 
-current_side = "front"
-square_present = False
-cooldown = 0
+in_marker = False
+current_mode = "front"      # Startannahme: Video beginnt mit FRONT (wenn nicht, kannst du es ändern)
 
-print("Processing... (outputs:", OUT_FRONT, "and", OUT_BACK, ")")
+front_idx = 0               # Zähler für front_01, front_02, ...
+back_idx = 0                # Zähler für back_01, back_02, ...
+
+writer = None               # aktueller VideoWriter
+current_out_path = None
+started_any_segment = False # Damit wir am Anfang (ohne Marker) trotzdem sofort ein Segment starten
+
+
+def start_new_segment(mode: str):
+    """
+    Startet ein neues Segment-Video (front oder back).
+    Begründung:
+    - Wir wollen NICHT alles in ein Video, sondern einzelne Clips pro Seite.
+    - Jede Seite bekommt fortlaufende Nummern.
+    """
+    global writer, current_out_path, front_idx, back_idx, started_any_segment
+
+    # Falls noch ein Writer offen ist, schließen (Datei sauber finalisieren)
+    if writer is not None:
+        writer.release()
+        writer = None
+
+    # Dateiname abhängig vom Modus
+    if mode == "front":
+        front_idx += 1
+        filename = f"front_{front_idx:02d}.mp4"
+    else:
+        back_idx += 1
+        filename = f"back_{back_idx:02d}.mp4"
+
+    current_out_path = os.path.join(OUT_DIR, filename)
+    writer = open_writer(current_out_path, fps, FRAME_W, FRAME_H)
+    started_any_segment = True
+
+    print(f"\nStarted segment: {current_out_path}")
+
+
+frame_idx = 0
 
 while True:
     ret, frame = cap.read()
     if not ret:
+        # Video Ende
         break
 
-    # --- detection on downscaled frame ---
-    small = cv2.resize(frame, (0, 0), fx=DETECT_SCALE, fy=DETECT_SCALE, interpolation=cv2.INTER_AREA)
-    sh, sw = small.shape[:2]
+    h, w = frame.shape[:2]
 
-    hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)
-    mask = cv2.inRange(hsv, LOWER_BLACK, UPPER_BLACK)
+    # -------------------------
+    # ROI sicher in Bildgrenzen bringen
+    # -------------------------
+    # Warum clamp?
+    # - Falls ROI_W/ROI_H zu groß sind, oder X/Y zu nah am Rand,
+    #   verhindern wir, dass ROI außerhalb des Frames liegt.
+    roi_w = clamp(ROI_W, 16, w)
+    roi_h = clamp(ROI_H, 16, h)
+    x = clamp(X, 0, w - roi_w)
+    y = clamp(Y, 0, h - roi_h)
 
-    x1 = int(sw * ROI_X1)
-    x2 = int(sw * ROI_X2)
-    y1 = int(sh * ROI_Y1)
-    y2 = int(sh * ROI_Y2)
+    roi = frame[y:y + roi_h, x:x + roi_w]
 
-    roi = mask[y1:y2, x1:x2]
-    black_pixels = cv2.countNonZero(roi)
+    # -------------------------
+    # Schwarzer-Pixel-Anteil bestimmen (ratio)
+    # -------------------------
+    # Schritt 1: ROI -> Graustufen (ein Kanal statt BGR, einfacher)
+    gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
 
-    # --- hysteresis state machine ---
-    if not square_present:
-        # enter square
-        if black_pixels >= ENTER_THRESHOLD:
-            square_present = True
-            cooldown = COOLDOWN_FRAMES
-        continue  # skip square frames
+    # Schritt 2: Threshold invertiert:
+    #   - "normales" THRESH_BINARY macht: pixel > thresh => 255
+    #   - wir wollen aber: pixel < thresh => 255 (schwarz markieren)
+    # => THRESH_BINARY_INV
+    _, black_mask = cv2.threshold(gray, BLACK_THRESH, 255, cv2.THRESH_BINARY_INV)
 
-    else:
-        # still in square, keep skipping until it’s really gone
-        if black_pixels <= EXIT_THRESHOLD:
-            cooldown -= 1
-            if cooldown <= 0:
-                square_present = False
-                # toggle side exactly when square ends
-                current_side = "back" if current_side == "front" else "front"
-        continue  # skip square + cooldown frames
+    # Schritt 3: wie viele Pixel sind 255 in black_mask? => "schwarz"
+    black_pixels = cv2.countNonZero(black_mask)
 
-    # --- write frame to the current side ---
-    if current_side == "front":
-        out_front.write(frame)
-    else:
-        out_back.write(frame)
+    # Schritt 4: Anteil
+    total_pixels = roi_w * roi_h
+    ratio = black_pixels / total_pixels
 
+    # Marker-Entscheidung:
+    # - Sobald ratio >= 0.90 -> Marker aktiv
+    marker_now = (ratio >= MARKER_RATIO)
+
+    # ============================================================
+    # Zustandstransitionen (Marker Start/Ende)
+    # ============================================================
+
+    # 1) Marker START: wir waren vorher nicht im Marker, jetzt schon
+    if (not in_marker) and marker_now:
+        in_marker = True
+
+        # Segment beenden: Writer schließen
+        # Begründung:
+        # - Marker-Frames sollen NICHT in Front/Back Clips rein.
+        if writer is not None:
+            writer.release()
+            writer = None
+            print(f"\nEnded segment (marker started). ratio={ratio:.3f}")
+
+    # 2) Marker ENDE: wir waren im Marker, jetzt nicht mehr
+    elif in_marker and (not marker_now):
+        in_marker = False
+
+        # Jetzt ist der Trennmarker vorbei -> nächste Seite beginnt
+        current_mode = toggle_mode(current_mode)
+
+        # Neues Segment starten
+        start_new_segment(current_mode)
+
+    # 3) Video beginnt ohne Marker:
+    # - Wenn wir noch kein Segment gestartet haben, und gerade NICHT im Marker sind,
+    #   starten wir sofort ein Segment im current_mode.
+    if (not in_marker) and (not started_any_segment) and (writer is None):
+        start_new_segment(current_mode)
+
+    # ============================================================
+    # Frames schreiben (nur wenn NICHT im Marker)
+    # ============================================================
+    if (not in_marker) and (writer is not None):
+        # Wir erstellen debug_frame, damit wir ROI + Text einzeichnen können.
+        debug_frame = frame.copy()
+
+        # ROI grün einzeichnen
+        cv2.rectangle(debug_frame, (x, y), (x + roi_w, y + roi_h), (0, 255, 0), 2)
+
+        # Debug Text (Mode + ratio + marker flag)
+        # Warum Text?
+        # - Du siehst sofort im Output-Video:
+        #   - was der Algorithmus denkt (front/back)
+        #   - wie hoch ratio ist
+        #   - ob marker_now gerade True wäre
+        cv2.putText(
+            debug_frame,
+            f"MODE: {current_mode.upper()}  ratio={ratio:.3f}  marker={int(marker_now)}",
+            (30, 50),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            1.0,
+            (0, 255, 0),
+            2
+        )
+
+        # Frame in aktuelles Segment schreiben
+        writer.write(debug_frame)
+
+    # Live Status in Konsole (überschreibt die Zeile)
+    print(
+        f"Frame {frame_idx} | mode={current_mode:5s} | in_marker={in_marker} | ratio={ratio:.3f} "
+        f"| front={front_idx:02d} back={back_idx:02d}",
+        end="\r"
+    )
+
+    frame_idx += 1
+
+# ============================================================
+# Aufräumen
+# ============================================================
 cap.release()
-out_front.release()
-out_back.release()
+if writer is not None:
+    writer.release()
 
-print("Done! Saved:", OUT_FRONT, "and", OUT_BACK)
+print("\n\n===== DONE =====")
+print(f"Total frames processed: {frame_idx}")
+print(f"Front segments: {front_idx}")
+print(f"Back segments:  {back_idx}")
+print(f"Saved to folder: {OUT_DIR}/")
+
+# Hinweis:
+# Wenn du Flackern an der 0.90 Grenze hast (manchmal kurz drüber/drunter),
+# kann man später noch Hysterese einbauen:
+# - marker_start_ratio = 0.92
+# - marker_end_ratio   = 0.88
+# oder "N consecutive frames" als Filter.
