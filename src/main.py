@@ -30,7 +30,7 @@ def run_view_separation():
         
         # Detection thresholds
         black_thresh=90,      # Pixel darkness threshold (0-255)
-        marker_ratio=0.90,    # Ratio of black pixels to trigger marker detection
+        marker_ratio=0.60,    # Ratio of black pixels to trigger marker detection
         
         # Output settings
         output_dir="outputs/sep_videos",
@@ -66,81 +66,91 @@ def run_fov_processing():
     - Reduces FOV by cropping into the video
     - Moves crop window at constant speed/direction
     - You control speed and direction to match camera rotation
+    - Separate configs for front and back videos
     """
     
-    fov_config = FOVStabilizerConfig(
-        # Input: folder with separated videos
+    # ============================================================
+    # FRONT VIDEO CONFIG
+    # ============================================================
+    front_config = FOVStabilizerConfig(
+        # Input/Output
         input_path="outputs/sep_videos",
+        output_dir="outputs/moveless_videos",
         
-        # Output folder
-        output_dir="outputs/fov_processed",
+        # FOV reduction (independent X/Y scaling)
+        fov_scale_x=0.7,   # 70% of original width
+        fov_scale_y=1.0,   # 100% of original height
         
-        # ============================================================
-        # FOV REDUCTION
-        # ============================================================
-        # How much of the original frame to keep (0.0 - 1.0)
-        # Smaller = more room to move, but lower resolution
-        # 0.6 = 60% of original frame
-        fov_scale=0.6,
-        
-        # ============================================================
-        # START POSITION (0.0 - 1.0)
-        # ============================================================
-        # Where the crop window starts:
-        # - (0.0, 0.5) = left edge, middle height
-        # - (0.5, 0.5) = center
-        # - (1.0, 0.5) = right edge, middle height
-        start_x=0.0,  # Start at left
-        start_y=0.5,  # Middle height
-        
-        # ============================================================
-        # MOVEMENT DIRECTION & SPEED
-        # ============================================================
-        # Predefined directions:
-        # LEFT, RIGHT, UP, DOWN, LEFT_UP, LEFT_DOWN, RIGHT_UP, RIGHT_DOWN
-        # Or use CUSTOM with dx_per_frame/dy_per_frame
+        # Start at left edge, move right
+        start_x=0.1,
+        start_y=0.5,
         movement_direction=MovementDirection.RIGHT,
+        movement_speed=46.0,
         
-        # Speed in pixels per frame
-        # For 30 FPS video, 3 px/frame = 90 px/second
-        movement_speed=3.0,
+        # Boundary behavior with pause and acceleration
+        boundary_behavior="pause_bounce",
+        pause_frames=2,
+        acceleration_ramp=[(0.75, 6)],
         
-        # For custom diagonal movement:
-        # movement_direction=MovementDirection.CUSTOM,
-        # dx_per_frame=2.5,   # positive = right, negative = left
-        # dy_per_frame=-0.5,  # positive = down, negative = up
-        
-        # ============================================================
-        # BOUNDARY BEHAVIOR
-        # ============================================================
-        # What happens when crop window reaches edge:
-        # - "stop": Stay at edge
-        # - "bounce": Reverse direction
-        # - "wrap": Jump to opposite edge
-        boundary_behavior="stop",
-        
-        # ============================================================
-        # DEBUG OUTPUT
-        # ============================================================
+        # Debug output
         debug_output=True,
         debug_output_dir="debug_fov",
         draw_crop_window=True,
         
-        # Filter: None = all videos, "front" = only front_*.mp4
+        # Filter: None = all videos
+        file_filter=None,
+    )
+    
+    # ============================================================
+    # BACK VIDEO CONFIG
+    # ============================================================
+    back_config = FOVStabilizerConfig(
+        # Input/Output (same as front)
+        input_path="outputs/sep_videos",
+        output_dir="outputs/moveless_videos",
+        
+        # FOV reduction
+        fov_scale_x=0.8,   # 80% of original width
+        fov_scale_y=1.0,   # 100% of original height
+        
+        # Start at right edge, move left (opposite of front)
+        start_x=0.9,
+        start_y=0.5,
+        movement_direction=MovementDirection.LEFT,
+        movement_speed=46.0,
+        
+        # Boundary behavior with pause and acceleration
+        boundary_behavior="pause_bounce",
+        pause_frames=3,
+        acceleration_ramp=[(0.75, 6)],
+        
+        # Debug output
+        debug_output=True,
+        debug_output_dir="debug_fov",
+        draw_crop_window=True,
+        
+        # Filter: None = all videos
         file_filter=None,
     )
     
     print("\n" + "=" * 60)
     print("STEP 2: FOV Processing with Moving Crop Window")
     print("=" * 60)
-    print(f"Input:  {fov_config.input_path}")
-    print(f"Output: {fov_config.output_dir}/")
-    print(f"FOV Scale: {fov_config.fov_scale} ({fov_config.fov_scale*100:.0f}% of original)")
-    print(f"Direction: {fov_config.movement_direction.value}")
-    print(f"Speed: {fov_config.movement_speed} px/frame")
+    print(f"Input:  {front_config.input_path}")
+    print(f"Output: {front_config.output_dir}/")
+    print("-" * 60)
+    print("FRONT CONFIG:")
+    print(f"  FOV Scale: X={front_config.fov_scale_x*100:.0f}%, Y={front_config.fov_scale_y*100:.0f}%")
+    print(f"  Direction: {front_config.movement_direction.value}, Speed: {front_config.movement_speed} px/frame")
+    print(f"  Start: ({front_config.start_x}, {front_config.start_y}), Boundary: {front_config.boundary_behavior}")
+    print("-" * 60)
+    print("BACK CONFIG:")
+    print(f"  FOV Scale: X={back_config.fov_scale_x*100:.0f}%, Y={back_config.fov_scale_y*100:.0f}%")
+    print(f"  Direction: {back_config.movement_direction.value}, Speed: {back_config.movement_speed} px/frame")
+    print(f"  Start: ({back_config.start_x}, {back_config.start_y}), Boundary: {back_config.boundary_behavior}")
     print("=" * 60)
     
-    results = process_fov_videos(fov_config)
+    results = process_fov_videos(front_config, back_config)
     
     return results
 
