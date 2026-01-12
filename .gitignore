@@ -1,3 +1,6 @@
 venv-loopingview/
 outputs/
 .github/
+src/__pycache__/
+*.bin
+*.zip
