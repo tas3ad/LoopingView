@@ -56,7 +56,7 @@ sudo apt install ffmpeg -y
 
 Navigate to the project and install requirements:
 ```bash
-# Navigate to project (replace <your-username> with your Windows username)
+# Navigate to project's workspace
 cd "~/LoopingView"
 
 # Install dependencies (auto-installs when running, but you can pre-install)
