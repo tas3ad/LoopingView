@@ -57,7 +57,7 @@ sudo apt install ffmpeg -y
 Navigate to the project and install requirements:
 ```bash
 # Navigate to project (replace <your-username> with your Windows username)
-cd "/mnt/c/Users/<your-username>/Desktop/Projects/Dig. Bild/LoopingView"
+cd "~/LoopingView"
 
 # Install dependencies (auto-installs when running, but you can pre-install)
 pip install -r FILM/frame-interpolation/requirements.txt
@@ -116,7 +116,7 @@ Place your video clips in the appropriate folder:
 ### 3. Navigate to Project
 
 ```bash
-cd "/mnt/c/Users/<your-username>/Desktop/Projects/Dig. Bild/LoopingView"
+cd "~/LoopingView"
 ```
 
 ### 4. Run the Script
