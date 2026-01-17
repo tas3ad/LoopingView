@@ -1,12 +1,29 @@
 #!/usr/bin/env python3
 """
-Main entry point for the LoopingView video processing pipeline.
+LoopingView - Video Processing Pipeline
 
 This script provides a complete pipeline:
+0. Segment Extraction: Extract a specific time segment from the source video
 1. View Separation: Split GoPro video into front/back segments
-2. FOV Processing: Reduce FOV and move crop window to counter camera rotation
+2. Outlier Cleanup: Remove videos with significantly fewer frames
+3. FOV Processing: Reduce FOV and move crop window to counter camera rotation
+
+Author: LoopingView Project
+Version: 1.0.0
 """
 
+# Project Info
+PROJECT_NAME = "LoopingView"
+PROJECT_VERSION = "1.0.0"
+PROJECT_AUTHOR = "Moh'd Halhouli, Taha Ass`ad, Mohammad Mahdi Maktabi"
+
+# Step Authors (fill in your names)
+AUTHOR_STEP0 = "Moh'd Halhouli"  # Segment Extraction
+AUTHOR_STEP1 = "Mohammad Mahdi Maktabi"  # View Separation
+AUTHOR_STEP2 = "Moh'd Halhouli"  # Outlier Cleanup
+AUTHOR_STEP3 = "Moh'd Halhouli"  # FOV Processing
+
+from extract_segment import ExtractSegmentConfig, extract_segment, delete_output_folder
 from view_separation import ViewSeparationConfig, process_video
 from fov_stabilizer import (
     FOVStabilizerConfig,
@@ -14,6 +31,35 @@ from fov_stabilizer import (
     process_videos as process_fov_videos
 )
 from cleanup_outliers import CleanupConfig, cleanup_process
+
+
+def run_extract_segment():
+    """Step 0: Extract a specific time segment from the source video."""
+    
+    extract_config = ExtractSegmentConfig(
+        input_video="inputs/original_gopro.mp4",
+        output_video="inputs/seg_gopro_video.mp4",
+        start_time="00:06:09",
+        end_time="00:06:23",
+    )
+    
+    print("=" * 60)
+    print("STEP 0: Segment Extraction")
+    print(f"Author: {AUTHOR_STEP0} | Module: extract_segment.py")
+    print("=" * 60)
+    print(f"Input:  {extract_config.input_video}")
+    print(f"Output: {extract_config.output_video}")
+    print(f"Start:  {extract_config.start_time}")
+    print(f"End:    {extract_config.end_time}")
+    print("=" * 60)
+    
+    success = extract_segment(extract_config)
+    
+    print("\n" + "=" * 60)
+    print("Segment Extraction Complete!" if success else "Segment Extraction Failed!")
+    print("=" * 60)
+    
+    return success
 
 
 def run_view_separation():
@@ -41,6 +87,7 @@ def run_view_separation():
     
     print("=" * 60)
     print("STEP 1: View Separation")
+    print(f"Author: {AUTHOR_STEP1} | Module: view_separation.py")
     print("=" * 60)
     print(f"Input:  {view_separation_config.input_video}")
     print(f"Output: {view_separation_config.output_dir}/")
@@ -70,6 +117,7 @@ def run_cleanup():
     
     print("\n" + "=" * 60)
     print("STEP 2: Outlier Cleanup")
+    print(f"Author: {AUTHOR_STEP2} | Module: cleanup_outliers.py")
     print("=" * 60)
     print(f"Input:  {cleanup_config.input_dir}")
     print(f"Threshold: median / {cleanup_config.threshold_divisor}")
@@ -147,6 +195,7 @@ def run_fov_processing():
     
     print("\n" + "=" * 60)
     print("STEP 3: FOV Processing with Moving Crop Window")
+    print(f"Author: {AUTHOR_STEP3} | Module: fov_stabilizer.py")
     print("=" * 60)
     print(f"Input:  {front_config.input_path}")
     print(f"Output: {front_config.output_dir}/")
@@ -171,8 +220,19 @@ def main():
     """Run the complete pipeline."""
     
     print("\n" + "=" * 60)
-    print("  LoopingView - Video Processing Pipeline")
+    print(f"  {PROJECT_NAME} v{PROJECT_VERSION}")
+    print(f"  Author: {PROJECT_AUTHOR}")
+    print("  Video Processing Pipeline")
     print("=" * 60 + "\n")
+    
+    # IMPORTANT: Delete old outputs to prevent mixing with new ones
+    delete_output_folder("outputs")
+    
+    # Step 0: Segment Extraction
+    extract_success = run_extract_segment()
+    if not extract_success:
+        print("Pipeline aborted due to extraction failure.")
+        return
     
     # Step 1: View Separation
     sep_result = run_view_separation()
