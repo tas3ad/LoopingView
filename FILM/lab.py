@@ -43,7 +43,7 @@ from eval import util as film_util
 BASE_PATH = "/mnt/c/Users/tohh9/Desktop/Projects/Dig. Bild/LoopingView"
 INPUT_CLIPS_DIR = f"{BASE_PATH}/inter_clips"
 OUTPUT_DIR = f"{BASE_PATH}/interpolated_material"
-FILM_DIR = f"{BASE_PATH}/FILM/frame-interpolation"
+FILM_DIR = f"{BASE_PATH}/FILM/"
 WORKDIR = f"{FILM_DIR}/photos/interp_job"
 FILM_MODEL_PATH = f"{FILM_DIR}/pretrained_models/film_net/Style/saved_model"
 
