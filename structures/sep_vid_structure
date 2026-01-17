@@ -1,0 +1,14 @@
+outputs/sep_videos/
+├── front/
+│   ├── front_01.mp4
+│   ├── front_02.mp4
+│   └── ...
+├── back/
+│   ├── back_01.mp4
+│   ├── back_02.mp4
+│   └── ...
+└── debug_videos/
+    ├── front/
+    │   └── ...
+    └── back/
+        └── ...
