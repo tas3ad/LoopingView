@@ -20,8 +20,9 @@ FUNKTIONSWEISE:
 2. Frame-Anzahl jedes Videos ermitteln
 3. Median der Frame-Anzahlen berechnen (robuster als Mittelwert)
 4. Schwellenwert = Median / Divisor (z.B. Median / 1.5)
-5. Videos mit weniger Frames als Schwellenwert löschen
-6. Verbleibende Videos umbenennen, um Lücken zu füllen
+5. NUR erstes und letztes Video auf Outlier prüfen
+   (Mittlere Videos sind meist vollständig, Probleme treten am Anfang/Ende auf)
+6. Betroffene Videos löschen und verbleibende umbenennen
    (z.B. front_01, front_03, front_04 → front_01, front_02, front_03)
 
 WARUM MEDIAN STATT MITTELWERT?
@@ -136,8 +137,9 @@ def cleanup_folder(folder_path: str, prefix: str, threshold_divisor: float, debu
     1. Sammelt alle Videos mit dem gegebenen Präfix
     2. Analysiert deren Frame-Anzahlen
     3. Berechnet den Schwellenwert (Median / Divisor)
-    4. Löscht Videos unter dem Schwellenwert
-    5. Benennt verbleibende Videos um (Lücken füllen)
+    4. Prüft NUR das erste und letzte Video auf Outlier
+       (Mittlere Videos sind meist vollständig aufgenommen)
+    5. Löscht betroffene Videos und benennt verbleibende um
     
     Args:
         folder_path: Pfad zum Ordner (z.B. "outputs/sep_videos/front")
@@ -147,11 +149,12 @@ def cleanup_folder(folder_path: str, prefix: str, threshold_divisor: float, debu
                      (Debug-Videos werden parallel gelöscht/umbenannt)
     
     Beispiel:
-        Videos: front_01.mp4 (500 frames), front_02.mp4 (50 frames), front_03.mp4 (480 frames)
+        Videos: front_01.mp4 (50 frames), front_02.mp4 (500 frames), front_03.mp4 (480 frames)
         Median: 480
         Schwelle (Divisor 1.5): 480 / 1.5 = 320
-        → front_02.mp4 wird gelöscht (50 < 320)
-        → front_03.mp4 wird zu front_02.mp4 umbenannt
+        Geprüft: front_01.mp4 (erstes) und front_03.mp4 (letztes)
+        → front_01.mp4 wird gelöscht (50 < 320)
+        → front_02.mp4 wird zu front_01.mp4 umbenannt
     """
     
     # --------------------------------------------------------
@@ -203,13 +206,27 @@ def cleanup_folder(folder_path: str, prefix: str, threshold_divisor: float, debu
     
     print(f"\n  Median: {median_frames:.1f}")
     print(f"  Minimum allowed: {lower_bound:.1f}")
+    print(f"  Checking: first ({video_info[0]['filename']}) and last ({video_info[-1]['filename']})")
     
     # --------------------------------------------------------
-    # SCHRITT 4: Outlier identifizieren
+    # SCHRITT 4: Outlier identifizieren (NUR erstes und letztes Video)
     # --------------------------------------------------------
-    # List Comprehensions für effiziente Filterung
-    outliers = [v for v in video_info if v["frames"] < lower_bound]
-    keepers = [v for v in video_info if v["frames"] >= lower_bound]
+    # Nur das erste und letzte Video werden geprüft, da:
+    # - Erstes Video: Aufnahme könnte mitten im Segment gestartet sein
+    # - Letztes Video: Aufnahme könnte mitten im Segment gestoppt sein
+    # - Mittlere Videos: Sind fast immer vollständig
+    
+    first_video = video_info[0]
+    last_video = video_info[-1]
+    
+    # Nur diese beiden auf Outlier prüfen
+    candidates = [first_video, last_video]
+    # Bei nur einem Video (erstes = letztes) keine Duplikate
+    if first_video["path"] == last_video["path"]:
+        candidates = [first_video]
+    
+    outliers = [v for v in candidates if v["frames"] < lower_bound]
+    keepers = [v for v in video_info if v not in outliers]
     
     if not outliers:
         print(f"\n  No outliers found!")
