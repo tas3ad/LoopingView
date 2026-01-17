@@ -366,7 +366,8 @@ if __name__ == "__main__":
     custom_config = ExtractSegmentConfig(
         input_video="inputs/original_gopro.mp4",    # Source video
         output_video="inputs/seg_gopro_video.mp4",  # Output segment
-        start_time="00:06:05",                      # Start at 6:05
+        # start_time="00:06:05",                      # Start at 6:05
+        start_time="00:06:09",                      # Start at 6:09
         end_time="00:06:23",                        # End at 6:23
         # duration="18",                            # Alternative: 18 seconds
     )
