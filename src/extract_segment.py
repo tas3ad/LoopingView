@@ -14,18 +14,25 @@ Key Features:
     - Flexible time format support (HH:MM:SS or seconds)
     - Automatic timestamp correction for clean cuts
     - Detailed progress and status reporting
+    - Output folder cleanup to prevent mixing old and new outputs (IMPORTANT!)
 
 Dependencies:
     - FFmpeg must be installed and accessible in system PATH
     - Python 3.6+ (for f-strings and type hints)
 
 Usage:
-    1. Create an ExtractSegmentConfig instance with your parameters
-    2. Call extract_segment() with the config
+    1. IMPORTANT: Call delete_output_folder() first to clear old outputs!
+       This prevents mixing old results with new ones.
+    2. Create an ExtractSegmentConfig instance with your parameters
+    3. Call extract_segment() with the config
     
     Or run directly from command line after configuring the defaults.
 
 Example:
+    >>> # Clean up old outputs
+    >>> delete_output_folder("outputs")
+    
+    >>> # Extract a segment
     >>> config = ExtractSegmentConfig(
     ...     input_video="path/to/input.mp4",
     ...     output_video="path/to/output.mp4",
@@ -40,8 +47,57 @@ Author: LoopingView Project
 
 import subprocess
 import os
+import shutil
 from dataclasses import dataclass
 from typing import Optional
+
+
+# ============================================================================
+# CLEANUP FUNCTION
+# ============================================================================
+
+def delete_output_folder(folder_path: str = "outputs") -> bool:
+    """
+    Delete the specified output folder and all its contents.
+    
+    IMPORTANT: Always call this function before running the pipeline!
+    This prevents mixing old outputs with new ones, which can cause
+    confusion and incorrect results in subsequent processing steps.
+    
+    Warns the user to save old outputs elsewhere before proceeding.
+    Press ENTER to continue or Ctrl+C to abort.
+    
+    Args:
+        folder_path (str): Path to the folder to delete. Default: "outputs"
+            
+    Returns:
+        bool: True if folder was deleted successfully or didn't exist,
+              False if deletion failed.
+    """
+    
+    # Check if folder exists
+    if not os.path.exists(folder_path):
+        print(f"ℹ Folder does not exist: {folder_path}")
+        return True
+    
+    print("\n" + "=" * 60)
+    print("⚠ WARNING: Output folder will be deleted!")
+    print("=" * 60)
+    print(f"Folder: {folder_path}")
+    print("\nSave old outputs somewhere else if needed.")
+    print("Press ENTER to continue or Ctrl+C to abort...")
+    print("=" * 60)
+    
+    input()
+    
+    # Delete the folder
+    try:
+        shutil.rmtree(folder_path)
+        print(f"✓ Folder deleted: {folder_path}\n")
+        return True
+    except Exception as e:
+        print(f"✗ Error deleting folder: {e}")
+        return False
 
 
 # ============================================================================
@@ -371,6 +427,9 @@ if __name__ == "__main__":
         end_time="00:06:23",                        # End at 6:23
         # duration="18",                            # Alternative: 18 seconds
     )
+    
+    # Delete outputs folder before running
+    delete_output_folder("outputs")
     
     # Run the extraction with our configuration
     extract_segment(custom_config)
