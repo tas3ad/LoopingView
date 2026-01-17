@@ -1,0 +1,13 @@
+# Docker base image: `gcr.io/deeplearning-platform-release/tf2-gpu.2-6:latest`
+tensorflow>=2.16.0
+tensorflow-datasets>=4.9.0
+absl-py>=1.0.0
+gin-config>=0.5.0
+parameterized>=0.8.1
+mediapy>=1.0.3
+scikit-image>=0.19.1
+apache-beam>=2.50.0
+google-cloud-bigquery-storage>=2.0.0
+natsort>=8.1.0
+gdown>=4.5.4
+tqdm>=4.64.1
