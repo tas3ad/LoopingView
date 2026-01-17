@@ -13,6 +13,7 @@ from fov_stabilizer import (
     MovementDirection,
     process_videos as process_fov_videos
 )
+from cleanup_outliers import CleanupConfig, cleanup_process
 
 
 def run_view_separation():
@@ -20,13 +21,13 @@ def run_view_separation():
     
     view_separation_config = ViewSeparationConfig(
         # Input video path
-        input_video="inputs/gopro_video.mp4",
+        input_video="inputs/seg_gopro_video.mp4",
         
         # ROI (Region of Interest) where the black marker appears
-        roi_x=650,
-        roi_y=280,
-        roi_w=630,
-        roi_h=450,
+        roi_x=870,
+        roi_y=400,
+        roi_w=930,
+        roi_h=600,
         
         # Detection thresholds
         black_thresh=90,      # Pixel darkness threshold (0-255)
@@ -58,9 +59,32 @@ def run_view_separation():
     return result
 
 
+def run_cleanup():
+    """Step 2: Remove outlier videos with significantly fewer frames."""
+    
+    cleanup_config = CleanupConfig(
+        input_dir="outputs/sep_videos",
+        threshold_divisor=3/2,  # Videos with frames < median/1.5 are deleted
+        debug_subdir="debug_videos"
+    )
+    
+    print("\n" + "=" * 60)
+    print("STEP 2: Outlier Cleanup")
+    print("=" * 60)
+    print(f"Input:  {cleanup_config.input_dir}")
+    print(f"Threshold: median / {cleanup_config.threshold_divisor}")
+    print("=" * 60)
+    
+    cleanup_process(cleanup_config)
+    
+    print("\n" + "=" * 60)
+    print("Outlier Cleanup Complete!")
+    print("=" * 60)
+
+
 def run_fov_processing():
     """
-    Step 2: Process videos with FOV reduction and moving crop window.
+    Step 3: Process videos with FOV reduction and moving crop window.
     
     This approach:
     - Reduces FOV by cropping into the video
@@ -73,68 +97,56 @@ def run_fov_processing():
     # FRONT VIDEO CONFIG
     # ============================================================
     front_config = FOVStabilizerConfig(
-        # Input/Output
+        # Paths
         input_path="outputs/sep_videos",
         output_dir="outputs/moveless_videos",
         
-        # FOV reduction (independent X/Y scaling)
-        fov_scale_x=0.7,   # 70% of original width
-        fov_scale_y=1.0,   # 100% of original height
+        # FOV: Keep 70% width, full height
+        fov_scale_x=0.7,
+        fov_scale_y=1.0,
         
-        # Start at left edge, move right
-        start_x=0.1,
-        start_y=0.5,
+        # Start at left edge, move right (to counter leftward camera rotation)
+        start_x=0.0,
         movement_direction=MovementDirection.RIGHT,
-        movement_speed=46.0,
+        movement_speed=35.0,
         
-        # Boundary behavior with pause and acceleration
-        boundary_behavior="pause_bounce",
-        pause_frames=2,
-        acceleration_ramp=[(0.75, 6)],
+        # Pause 4 frames at edges, then accelerate gradually
+        pause_frames=4,
+        acceleration_ramp=[(0.65, 10), (0.85, 10)],
         
-        # Debug output
+        # Enable debug output
         debug_output=True,
-        debug_output_dir="debug_fov",
         draw_crop_window=True,
-        
-        # Filter: None = all videos
-        file_filter=None,
     )
     
     # ============================================================
     # BACK VIDEO CONFIG
     # ============================================================
     back_config = FOVStabilizerConfig(
-        # Input/Output (same as front)
+        # Paths (same as front)
         input_path="outputs/sep_videos",
         output_dir="outputs/moveless_videos",
         
-        # FOV reduction
-        fov_scale_x=0.8,   # 80% of original width
-        fov_scale_y=1.0,   # 100% of original height
+        # FOV: Keep 80% width, full height
+        fov_scale_x=0.8,
+        fov_scale_y=1.0,
         
-        # Start at right edge, move left (opposite of front)
-        start_x=0.9,
-        start_y=0.5,
+        # Start at 70% from left, move left (to counter rightward camera rotation)
+        start_x=0.70,
         movement_direction=MovementDirection.LEFT,
-        movement_speed=46.0,
+        movement_speed=37.0,
         
-        # Boundary behavior with pause and acceleration
-        boundary_behavior="pause_bounce",
-        pause_frames=3,
-        acceleration_ramp=[(0.75, 6)],
+        # Pause 6 frames at edges, then accelerate gradually
+        pause_frames=6,
+        acceleration_ramp=[(0.65, 20)],
         
-        # Debug output
+        # Enable debug output
         debug_output=True,
-        debug_output_dir="debug_fov",
         draw_crop_window=True,
-        
-        # Filter: None = all videos
-        file_filter=None,
     )
     
     print("\n" + "=" * 60)
-    print("STEP 2: FOV Processing with Moving Crop Window")
+    print("STEP 3: FOV Processing with Moving Crop Window")
     print("=" * 60)
     print(f"Input:  {front_config.input_path}")
     print(f"Output: {front_config.output_dir}/")
@@ -142,12 +154,12 @@ def run_fov_processing():
     print("FRONT CONFIG:")
     print(f"  FOV Scale: X={front_config.fov_scale_x*100:.0f}%, Y={front_config.fov_scale_y*100:.0f}%")
     print(f"  Direction: {front_config.movement_direction.value}, Speed: {front_config.movement_speed} px/frame")
-    print(f"  Start: ({front_config.start_x}, {front_config.start_y}), Boundary: {front_config.boundary_behavior}")
+    print(f"  Start X: {front_config.start_x}, Pause: {front_config.pause_frames} frames")
     print("-" * 60)
     print("BACK CONFIG:")
     print(f"  FOV Scale: X={back_config.fov_scale_x*100:.0f}%, Y={back_config.fov_scale_y*100:.0f}%")
     print(f"  Direction: {back_config.movement_direction.value}, Speed: {back_config.movement_speed} px/frame")
-    print(f"  Start: ({back_config.start_x}, {back_config.start_y}), Boundary: {back_config.boundary_behavior}")
+    print(f"  Start X: {back_config.start_x}, Pause: {back_config.pause_frames} frames")
     print("=" * 60)
     
     results = process_fov_videos(front_config, back_config)
@@ -165,7 +177,10 @@ def main():
     # Step 1: View Separation
     sep_result = run_view_separation()
     
-    # Step 2: FOV Processing
+    # Step 2: Outlier Cleanup
+    run_cleanup()
+    
+    # Step 3: FOV Processing
     fov_results = run_fov_processing()
     
     # Final Summary

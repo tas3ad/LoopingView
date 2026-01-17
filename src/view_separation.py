@@ -20,16 +20,16 @@ from typing import Optional
 class ViewSeparationConfig:
     """Standard configuration for view separation processing."""
     # Input video path
-    input_video: str = "inputs/gopro_video.mp4"
+    input_video: str = "inputs/seg_gopro_video.mp4"
     
     # ROI = Region of Interest (Rechteck), in dem der Marker zu sehen sein soll.
     # Warum ROI?
     # - Wir wollen NICHT das ganze Bild analysieren (zu viele Störungen).
     # - Wir schauen nur in den Bereich, wo der Marker sicher auftaucht -> stabiler & schneller.
-    roi_x: int = 650
-    roi_y: int = 280
-    roi_w: int = 630
-    roi_h: int = 450
+    roi_x: int = 870
+    roi_y: int = 400
+    roi_w: int = 930
+    roi_h: int = 600
     
     # Pixel-Level Black Threshold:
     # Wir konvertieren ROI -> Graustufen.
@@ -129,9 +129,9 @@ def process_video(config: Optional[ViewSeparationConfig] = None) -> dict:
 
     # FPS lesen (für Writer wichtig, sonst wird Video zu schnell/langsam)
     fps = cap.get(cv2.CAP_PROP_FPS)
-    if fps <= 1e-6:
-        # Manche Videos geben FPS nicht sauber an -> fallback
-        fps = 30.0
+    # if fps <= 1e-6:
+    #     # Manche Videos geben FPS nicht sauber an -> fallback
+    #     fps = 30.0
 
     # Original-Auflösung (wir speichern weiterhin FULL-HD/4K etc.),
     # weil du das Output-Video "same as input" willst.
