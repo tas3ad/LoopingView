@@ -4,3 +4,4 @@ outputs/
 src/__pycache__/
 *.bin
 *.zip
+/inputs/original_gopro.mp4
