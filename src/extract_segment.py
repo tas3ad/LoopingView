@@ -15,6 +15,7 @@ Key Features:
     - Automatic timestamp correction for clean cuts
     - Detailed progress and status reporting
     - Output folder cleanup to prevent mixing old and new outputs (IMPORTANT!)
+    - Smart fallback: uses existing segment if original input is missing
 
 Dependencies:
     - FFmpeg must be installed and accessible in system PATH
@@ -245,11 +246,18 @@ def extract_segment(config: ExtractSegmentConfig) -> bool:
             Must have at minimum: input_video, output_video, and start_time.
             
     Returns:
-        bool: True if extraction was successful, False otherwise.
+        bool: True if extraction was successful (or existing segment is used),
+              False if neither input video nor output segment exists.
         
     Raises:
-        FileNotFoundError: If the input video file does not exist.
         ValueError: If the configuration is invalid (via config.validate()).
+    
+    Fallback Behavior:
+        - If input video exists: Normal extraction proceeds
+        - If input video is missing BUT output segment exists: 
+          Returns True and uses existing segment (no extraction needed)
+        - If input video is missing AND output segment is missing:
+          Returns False with error message (cannot proceed)
         
     Technical Details:
         FFmpeg Command Structure:
@@ -290,14 +298,30 @@ def extract_segment(config: ExtractSegmentConfig) -> bool:
     config.validate()
     
     # --------------------------------------------------------------------------
-    # Step 2: Verify Input File Exists
+    # Step 2: Verify Input File Exists (or use existing segment)
     # --------------------------------------------------------------------------
     # Check that the source video file exists before attempting extraction
+    # If input doesn't exist but output segment already exists, use existing
     if not os.path.exists(config.input_video):
-        raise FileNotFoundError(
-            f"Input video not found: {config.input_video}\n"
-            f"Please verify the path is correct and the file exists."
-        )
+        if os.path.exists(config.output_video):
+            # Output segment already exists, skip extraction
+            print("=" * 60)
+            print("EXTRACT VIDEO SEGMENT")
+            print("=" * 60)
+            print(f"ℹ Original input video not found: {config.input_video}")
+            print(f"✓ Using existing segment video: {config.output_video}")
+            print("=" * 60)
+            return True
+        else:
+            # Neither input nor output exists - cannot proceed
+            print("=" * 60)
+            print("✗ ERROR: Cannot extract segment")
+            print("=" * 60)
+            print(f"  Original input video not found: {config.input_video}")
+            print(f"  Segment video also not found: {config.output_video}")
+            print("  Please provide a valid input video or existing segment.")
+            print("=" * 60)
+            return False
     
     # --------------------------------------------------------------------------
     # Step 3: Build FFmpeg Command
