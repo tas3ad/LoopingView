@@ -58,7 +58,7 @@ sudo apt install nvidia-cuda-toolkit -y
 
 ```bash
 cd ~
-git clone <repository-url> LoopingView
+git clone https://github.com/google-research/frame-interpolation.git LoopingView
 cd LoopingView
 ```
 
@@ -86,7 +86,7 @@ git clone https://github.com/google-research/frame-interpolation FILM
 
 ### Step 6: Download the Input Video
 
-Link to the Cloud: **PLACEHOLDER**
+Link to the Cloud: https://cloud.tu-braunschweig.de/s/RSA7nWe9fNjJAkq
 
 Save the video under `/inputs/` as `original_gopro.mp4`
 
