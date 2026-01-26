@@ -1,5 +1,5 @@
 # LoopingView
-**Video Processing Pipeline for GoPro Rotating Camera Footage**
+**Video Processing Pipeline for Rotating Camera Footage**
 
 ---
 

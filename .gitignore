@@ -6,3 +6,4 @@ src/__pycache__/
 *.zip
 /inputs/original_gopro.mp4
 /FILM/
+/frame-interpolation/
