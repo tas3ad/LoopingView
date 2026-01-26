@@ -22,6 +22,7 @@ AUTHOR_STEP0 = "Moh'd Halhouli"  # Segment Extraction
 AUTHOR_STEP1 = "Mohammad Mahdi Maktabi"  # View Separation
 AUTHOR_STEP2 = "Moh'd Halhouli"  # Outlier Cleanup
 AUTHOR_STEP3 = "Moh'd Halhouli"  # FOV Processing
+AUTHOR_STEP4 = "Taha Ass`ad"  # FILM Interpolation
 
 from extract_segment import ExtractSegmentConfig, extract_segment, delete_output_folder
 from view_separation import ViewSeparationConfig, process_video
@@ -31,6 +32,15 @@ from fov_stabilizer import (
     process_videos as process_fov_videos
 )
 from cleanup_outliers import CleanupConfig, cleanup_process
+from film_interpolate import (
+    FilmInterpolatorConfig,
+    process_folder as process_film_interpolation,
+    ensure_model_exists,
+    get_sorted_videos,
+    DEFAULT_INPUT_DIR as FILM_INPUT_DIR,
+    DEFAULT_OUTPUT_DIR as FILM_OUTPUT_DIR,
+    DEFAULT_MODEL_PATH as FILM_MODEL_PATH,
+)
 
 
 def run_extract_segment():
@@ -216,6 +226,93 @@ def run_fov_processing():
     return results
 
 
+def run_film_interpolation():
+    """
+    Step 4: FILM Frame Interpolation
+    
+    Uses Google's FILM model to generate smooth interpolated frames
+    between video clips, creating seamless transitions.
+    
+    Settings per folder:
+    - front: times_to_interpolate=5 (33 frames), +12 duplicates
+    - back:  times_to_interpolate=6 (65 frames), +3 duplicates
+    """
+    
+    print("\n" + "=" * 60)
+    print("STEP 4: FILM Frame Interpolation")
+    print(f"Author: {AUTHOR_STEP4} | Module: film_interpolate.py")
+    print("=" * 60)
+    print(f"Input:  {FILM_INPUT_DIR}")
+    print(f"Output: {FILM_OUTPUT_DIR}")
+    print("-" * 60)
+    print("FRONT CONFIG: times_to_interpolate=5 (33 frames), +12 duplicates")
+    print("BACK CONFIG:  times_to_interpolate=6 (65 frames), +3 duplicates")
+    print("=" * 60)
+    
+    # Ensure FILM model is available
+    if not ensure_model_exists(FILM_MODEL_PATH):
+        print("[ERROR] FILM model not available. Skipping interpolation.")
+        return {"status": "failed", "reason": "model_not_found"}
+    
+    results = {}
+    folders_to_process = ["front", "back"]
+    
+    for folder_name in folders_to_process:
+        # Check if input folder exists
+        import os
+        input_folder = os.path.join(FILM_INPUT_DIR, folder_name)
+        if not os.path.exists(input_folder):
+            print(f"\n[SKIP] Input folder does not exist: {input_folder}")
+            results[folder_name] = {"status": "skipped", "reason": "folder_not_found"}
+            continue
+        
+        # Check if there are videos to process
+        videos = get_sorted_videos(input_folder)
+        if len(videos) < 2:
+            print(f"\n[SKIP] Need at least 2 videos for {folder_name}. Found: {len(videos)}")
+            results[folder_name] = {"status": "skipped", "reason": "insufficient_videos"}
+            continue
+        
+        # Configure based on folder
+        if folder_name == "front":
+            times_to_interpolate = 5   # 33 frames per gap
+            duplicate_frames = 9 + 2      # duplicated frames
+        else:  # back
+            times_to_interpolate = 6   # 65 frames per gap
+            duplicate_frames = 0 + 2       # duplicated frames
+        
+        config = FilmInterpolatorConfig(
+            folder_name=folder_name,
+            input_dir=FILM_INPUT_DIR,
+            output_dir=FILM_OUTPUT_DIR,
+            model_path=FILM_MODEL_PATH,
+            times_to_interpolate=times_to_interpolate,
+            duplicate_frames=duplicate_frames,
+            output_fps=60,
+            video_quality_crf=18,
+            enable_post_processing=True,
+        )
+        
+        try:
+            output_video = process_film_interpolation(config)
+            results[folder_name] = {"status": "success", "output": output_video}
+        except Exception as e:
+            print(f"[ERROR] Failed to process {folder_name}: {e}")
+            results[folder_name] = {"status": "failed", "error": str(e)}
+    
+    print("\n" + "=" * 60)
+    print("FILM Interpolation Complete!")
+    for folder, result in results.items():
+        status = result.get("status", "unknown")
+        if status == "success":
+            print(f"  {folder}: ✓ {result.get('output', '')}")
+        else:
+            print(f"  {folder}: ✗ {status} - {result.get('reason', result.get('error', ''))}")
+    print("=" * 60)
+    
+    return results
+
+
 def main():
     """Run the complete pipeline."""
     
@@ -243,12 +340,16 @@ def main():
     # Step 3: FOV Processing
     fov_results = run_fov_processing()
     
+    # Step 4: FILM Interpolation
+    film_results = run_film_interpolation()
+    
     # Final Summary
     print("\n" + "=" * 60)
     print("  PIPELINE COMPLETE")
     print("=" * 60)
     print(f"  Separated videos: {sep_result['front_count'] + sep_result['back_count']}")
     print(f"  FOV processed: {len([r for r in fov_results.values() if r.get('status') == 'success'])}")
+    print(f"  FILM interpolated: {len([r for r in film_results.values() if r.get('status') == 'success'])}")
     print("=" * 60)
 
 

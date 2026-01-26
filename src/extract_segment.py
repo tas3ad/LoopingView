@@ -18,7 +18,7 @@ Key Features:
     - Smart fallback: uses existing segment if original input is missing
 
 Dependencies:
-    - FFmpeg must be installed and accessible in system PATH
+    - imageio-ffmpeg package (pip install imageio-ffmpeg)
     - Python 3.6+ (for f-strings and type hints)
 
 Usage:
@@ -51,6 +51,7 @@ import os
 import shutil
 from dataclasses import dataclass
 from typing import Optional
+import imageio_ffmpeg
 
 
 # ============================================================================
@@ -328,9 +329,12 @@ def extract_segment(config: ExtractSegmentConfig) -> bool:
     # --------------------------------------------------------------------------
     # Construct the FFmpeg command with all necessary parameters
     
+    # Get FFmpeg executable from imageio_ffmpeg
+    ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
+    
     # Base command: ffmpeg with input file and start position
     cmd = [
-        "ffmpeg",                   # FFmpeg executable
+        ffmpeg_exe,                 # FFmpeg executable from imageio_ffmpeg
         "-i", config.input_video,   # Input file specification
         "-ss", config.start_time,   # Seek to start time position
     ]
