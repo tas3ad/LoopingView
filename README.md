@@ -84,7 +84,7 @@ git clone https://github.com/google-research/frame-interpolation FILM
 
 > **Note:** The FILM pretrained model will be automatically downloaded from Google Drive on first run.
 
-### Step 6: Download the Input Video
+### Step 6: Download the Input Video (This step is optional if you want to test another input video)
 
 Link to the Cloud: https://cloud.tu-braunschweig.de/s/RSA7nWe9fNjJAkq
 
